@@ -13,6 +13,8 @@ tools/run_overnight_rp.py —— 本机独立运行的过夜随机负载编排�
   6. 防休眠：启动时调用 Windows SetThreadExecutionState 锁定系统不睡眠。
 """
 from __future__ import annotations
+raise SystemExit("旧外部网关自动化已停用；请使用独立平台设备页操作，避免绕过控制权限。")
+
 
 import argparse
 import ctypes

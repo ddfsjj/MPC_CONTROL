@@ -42,6 +42,8 @@ from __future__ import annotations
 
 import argparse
 import collections
+import itertools
+import signal
 import copy
 import csv as _csv_mod
 import json
@@ -58,6 +60,7 @@ import yaml
 
 ROOT = Path(__file__).parent.parent
 sys.path.insert(0, str(ROOT))
+from device import client as device_client
 import gateway_url                                  # noqa: E402  11/16：网关地址解析（有线优先、无线回退）
 from analysis.drift import load_monitor            # noqa: E402
 from controllers import PID                         # noqa: E402
@@ -79,7 +82,7 @@ V2_MVS = ("cdu_s7_pump2_write_0", "cdu_s7_eev_2", "tag_1785493045407")   # V2 �
 V2_HEAT_TAGS = ("cdu_s7_flow_4", "cdu_s7_t_10", "cdu_s7_t_9")             # 冷却水带走热量 = F4 ×（T10 − T9）× 1.161
 CTRL_JSON = PLANT_JSON                                         # MPC 自己用的模型（A7 开时换成 config analysis.a7.ctrl_model；体检、可达性、日志仍按 PLANT_JSON）
 SP_FILE = ROOT / "dispatch/setpoints.json"
-STOP_FILE = ROOT / "dispatch/STOP"
+STOP_FILE = Path(os.environ.get("MPC_STOP_FILE") or ROOT / "dispatch/STOP")
 LOG_DIR = Path(os.environ.get("PLATFORM_LOGDIR") or ROOT / "dispatch/logs")   # 11/10 晚：PLATFORM_LOGDIR 只给离线假台用（日志不和真台混）；真台不设 = dispatch/logs
 STATE_FILE = (LOG_DIR / "state.json") if os.environ.get("PLATFORM_LOGDIR") else ROOT / "dispatch/state.json"
 SCHED_FILE = ROOT / "dispatch/schedule.json"       # 设定值序列：{"steps":[{"hold_s":300,"sp":{tag:val}}...], "i":-1, "started":0}          # 每拍写一份当前状态，给控制界面（dispatch/server.py）轮询
@@ -167,34 +170,10 @@ WRITE_TIMEOUT = 6.0     # 单次请求超时（s）
 
 
 def write_values(u: dict[str, float]) -> None:
-    """唯一的写入点。POST /api/tags/write {"tags":[{"id","value"}]} —— 网关前端就是这么写的
-
-    11/24 18:0x：一次写 48 键实测 4.04 s，而这里原来是 timeout=3 → **安全壳回退每次必超时**
-    （15:33 / 16:50 / 18:02 三次 + 助手兜底一次，全是 ReadTimeout，回退等于空的）。
-    改成：分块（≤12 键/次）+ 每块最多 3 次重试 + 单次 6 s。
-    某一块彻底失败时**继续写后面的块**，最后汇总抛错——绝不因为一块失败而丢掉其余执行器。
-    """
-    items = [{"id": t, "value": round(float(v), 3)} for t, v in u.items()]
-    failed: list[str] = []
-    for i in range(0, len(items), WRITE_CHUNK):
-        chunk = items[i:i + WRITE_CHUNK]
-        err = None
-        for k in range(WRITE_TRIES):
-            try:
-                r = _HTTP.post(f"{BASE}/api/tags/write", json={"tags": chunk}, timeout=WRITE_TIMEOUT)
-                j = r.json()
-                if r.ok and j.get("success"):
-                    err = None
-                    break
-                err = RuntimeError(f"HTTP {r.status_code}: {j.get('message', r.text[:120])}")
-            except Exception as e:  # noqa: BLE001
-                err = e
-            time.sleep(0.2 * (k + 1))
-        if err is not None:
-            failed.extend(x["id"] for x in chunk)
-            print(f"  ⚠️ 写入块失败（{len(chunk)} 键，{WRITE_TRIES} 次）：{err}")
-    if failed:
-        raise RuntimeError(f"{len(failed)} 个点位写入失败：{failed[:6]}{'…' if len(failed) > 6 else ''}")
+    """MPC may write only its three hydraulic MVs through local arbitration."""
+    if set(u) - set(V2_MVS):
+        raise ValueError("MPC cannot write pump start/stop or heater commands")
+    device_client.write_values(u, owner="mpc")
 
 
 def write_state(**kw) -> None:
@@ -446,6 +425,8 @@ def tset_warn(ts: float, t9: float | None) -> list[str]:
 def make_controller_v3(plant, sp: dict, u_now: dict, y_now: dict):
     """V3：MPCv3 + V3_DEFAULTS（和离线闭环 analysis/v3_closedloop_1106.py 同一套参数、同一种喂法）"""
     env_over = json.loads(os.environ.get("PLATFORM_V3_OVER") or "{}")                # 11/09：离线 A/B 用的参数覆盖（JSON，同 V3_DEFAULTS 的键）；真台不设 = 默认
+    if "model" in env_over and Path(env_over["model"]).resolve() != V3.V3_MODEL.resolve():
+        raise ValueError("独立平台固定使用 ctrl_v3_1117_r66.json")
     _mdl = env_over.get("model") or V3.V3_MODEL                                     # 11/18：模型改成 V3_MODEL 默认后 env 里不再写 "model"，横幅必须直接打实际加载的文件（否则只能 ps -Eww 去翻环境变量）
     print(f"  模型：{Path(_mdl).name}（{_mdl}，{'env 覆盖' if env_over.get('model') else 'V3_MODEL 默认'}）", flush=True)
     if env_over: print(f"  ⚠️ V3 参数覆盖（PLATFORM_V3_OVER）：{list(env_over)}")
@@ -624,6 +605,8 @@ def main():
     ap.add_argument("--f4-min", type=float, default=None, help="C1 上台临时覆盖安全壳 F4 下限 m³/h（默认按 safety.yaml 的 1.8）")
     ap.add_argument("--a4-signal", choices=["config", "dp", "p15p16", "both"], default="config", help="A4 用哪个信号当提前量：dp = ΔP（9/28 上台）/ p15p16 = 气相集管上下压差 / both；config 按 analysis.observer.load.signal")
     a = ap.parse_args()
+    if a.ctrl != "mpcv3": ap.error("独立平台仅启用固定模型 mpcv3")
+    if a.minutes < 0 or not np.isfinite(a.minutes): ap.error("minutes 必须为非负有限数")
 
     global R_MULT, REF_TRAJ, REF_SPEED, AUX_TAGS, CTRL_JSON; R_MULT = float(a.r_mult); stamp = time.strftime("%Y%m%d_%H%M%S")
     if a.ref != "config": REF_TRAJ = a.ref == "on"
@@ -675,7 +658,10 @@ def main():
 
     d0 = preflight(plant, env, mvs, a.mode)
     if a.mode == "echo":
-        echo_test(plant, mvs); return
+        device_client.action("claim", {"resource":"hydraulics"}, owner="mpc")
+        try: echo_test(plant, mvs)
+        finally: device_client.action("release", {"resource":"hydraulics"}, owner="mpc")
+        return
 
     # 设定值：--sp 写进文件；文件没有的 CV 默认 = 当前值（先"保持现状"，你再改文件）
     sp = {} if v3 else load_setpoints(plant)
@@ -754,7 +740,9 @@ def main():
     t_wall = time.time()
     t_chk = None                                                             # 11/18 14:25：上一次过安全壳（= 上一次写指令）的时刻，用来算实测拍长 dt
     try:
-        for k in range(n):
+        if a.mode == "arm": device_client.action("claim", {"resource":"hydraulics"}, owner="mpc")
+        for k in (itertools.count() if a.minutes == 0 else range(n)):
+            if a.mode == "arm": device_client.action("heartbeat", owner="mpc")
             tick = time.time(); t_rd = t_sv = t_wr = np.nan   # 11/09 晚 P9：本拍读 / 算 / 写用时（没写 = 空）
             if STOP_FILE.exists(): why = "STOP 文件"; break
             # --- 运行中切换（D2 ②，10/14）：switch.json 变了 → 只改 C1 ③ 的立即生效；其余新建控制器，后台用真实数据预热 warm 拍再接手（不停闭环）
@@ -870,38 +858,10 @@ def main():
             evs = [e for e in ev if e.kind != "dry_run"]
             # --- 写
             u_out = {t: u_safe[t] for t in mvs}
-            if env.latched:                                                              # 急停 / 回退：安全壳给的值全部写出去，然后退出
-                if a.mode == "arm":
-                    u_out = {t: v for t, v in u_safe.items() if t in env.writable}
-                    # 11/20 14:17 事故：回退只写泵/阀，36 kW 加热继续烧 → 回退必须先切加热。
-                    # 只写 24 路电压/电流（power_s7_*），不写 onekey_shutdown —— 那会触发 PLC 关机时序，不适合"回退"。
-                    # 11/25 用户定：**任何功率下回退都 = 切热 + 停泵**（不再按负载分档）。
-                    # 依据：回退后加热已切断，泵 55 只是干转 —— 11/24 19:16（12 kW 触发）45 s 内 SC 5.08 → 1.38。
-                    # 安全前提：停泵必须等切热**写成功**（heat_ok）。切热没写出去还停泵 = 有热无流，绝对不允许。
-                    heat_cut = {}
-                    heat_ok = True
-                    if env.latched == "fallback":
-                        heat_cut = {t: 0.0 for t in env.estop_first if t.startswith("power_s7_")}
-                        if heat_cut:
-                            u_out.update(heat_cut)
-                            t_w0 = time.time()
-                            try:
-                                write_values(heat_cut)
-                                print(f"  🔴 回退：切加热已写出（{len(heat_cut)} 路，{time.time() - t_w0:.2f}s）")
-                            except Exception as e:  # noqa: BLE001
-                                heat_ok = False
-                                print(f"  🔴 切加热写出失败：{e} —— 泵保持回退值，不执行停泵")
-                        fa = getattr(env, "fallback_action", {}) or {}
-                        _pump = fa.get("pump_tag") or MAIN_PUMP
-                        if heat_ok and _pump in u_out:
-                            u_out[_pump] = float(fa.get("pump", 0.0))
-                            print(f"  🔴 回退：停泵（{_pump} → {u_out[_pump]:g}），阀保持回退值")
-                    rest = {t: v for t, v in u_out.items() if t not in heat_cut}
-                    if rest:
-                        t_w1 = time.time()
-                        try: write_values(rest); print(f"  🔴 {env.latched.upper()} 已写出：{rest}（{time.time() - t_w1:.2f}s）")
-                        except Exception as e: print(f"  🔴 {env.latched.upper()} 写出失败：{e}")  # noqa: BLE001
-                why = f"安全壳 {env.latched}：" + "；".join(str(e) for e in evs); break
+            if env.latched:
+                why = f"安全壳 {env.latched}：" + ";".join(str(e) for e in evs)
+                if a.mode == "arm": device_client.action("fault_stop", {"reason":why}, owner="mpc")
+                break
             if a.mode == "arm":
                 delta = {t: v for t, v in u_out.items() if abs(v - written.get(t, u_act[t])) > 0.01}
                 if delta:
@@ -961,6 +921,12 @@ def main():
     except KeyboardInterrupt:
         why = "Ctrl+C"
     finally:
+        if a.mode == "arm":
+            try:
+                if sys.exc_info()[0] is not None or why not in ("时间到", "STOP 文件", "Ctrl+C"):
+                    device_client.action("fault_stop", {"reason": "MPC异常退出: " + why}, owner="mpc")
+            finally:
+                device_client.action("release", {"resource":"hydraulics"}, owner="mpc")
         if csv_fh is not None:
             try: csv_fh.close()
             except Exception: pass  # noqa: BLE001
@@ -997,4 +963,5 @@ def main():
 
 
 if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
     main()

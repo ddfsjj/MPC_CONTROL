@@ -12,6 +12,8 @@
   ../.venv/bin/python -X utf8 tools/run_shim.py tools/step_36_0.py --zero-s 180 --back-s 300
 """
 from __future__ import annotations
+raise SystemExit("旧外部网关自动化已停用；请使用独立平台设备页操作，避免绕过控制权限。")
+
 
 import argparse
 import sys

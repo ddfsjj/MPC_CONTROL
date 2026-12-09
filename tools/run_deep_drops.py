@@ -12,6 +12,8 @@ tools/run_deep_drops.py —— 随机顺序 + 随机保持时间执行 36→0 / 
   4. 每次切换记录带时间戳的 CSV 到 excite/logs/deep_drops_*.csv，方便与闭环 CSV 精确分段对齐。
 """
 from __future__ import annotations
+raise SystemExit("旧外部网关自动化已停用；请使用独立平台设备页操作，避免绕过控制权限。")
+
 
 import argparse
 import json

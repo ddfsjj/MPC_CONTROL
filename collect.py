@@ -40,15 +40,7 @@ def log(msg: str) -> None:
 
 
 def load_config() -> dict:
-    cfg = yaml.safe_load((HERE / "config.yaml").read_text(encoding="utf-8"))
-    # 11/16：网关地址解析（有线优先 → 无线回退 → 都不通退回主地址；环境变量最高优先）。
-    # 用 base_url 的脚本大多从这里拿配置，所以只改这一处；探活结果进程内缓存，不会每个请求都探。
-    try:
-        from gateway_url import resolve
-        cfg["gateway"]["base_url"] = resolve(cfg)
-    except ImportError:            # 单独拷走 collect.py 用时也能跑（保持旧行为）
-        pass
-    return cfg
+    return yaml.safe_load((HERE / "config.yaml").read_text(encoding="utf-8"))
 
 
 # ------------------------------------------------------------
@@ -212,7 +204,8 @@ def main() -> None:
     ap.add_argument("--tags", nargs="*", default=None, help="只采这些点位（通配）")
     a = ap.parse_args()
     cfg = load_config()
-    base = __import__("os").environ.get("RIG_GW") or cfg["gateway"]["base_url"]   # 只读；直连不通可 set RIG_GW=http://172.16.21.97:15173/gateway
+    from device.client import base_url
+    base = base_url()  # 持续采集在RK服务；本脚本仅导出本地历史
     timeout = cfg["gateway"]["timeout_s"]
     c = dict(cfg["collect"])
     if a.frm and a.to: cfg["window"] = {**cfg["window"], "mode": "range", "from": a.frm, "to": a.to}

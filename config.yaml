@@ -5,9 +5,8 @@
 #  ★ 控制目标见 docs/00_…先读我.md 第 3 节：T8←ETV1、ΔP(P12−P16)←Pump2+EEV2、过冷度下限、铜板过热度上限。
 
 ui:
-  port: 8766                               # 控制台端口（干度台的控制台占着 8765，两台同机跑要不一样）
-  host: 0.0.0.0                            # 10/10 用户定（方案一）：局域网别的电脑也能打开 http://<本机 IP>:8766；127.0.0.1 = 只有本机。Windows 防火墙要放行 8766（只放 172.16.21.0/24）
-  lan_readonly: true                       # 别的电脑只读：能看全部页面 / 曲线 / 记录，启停闭环、改设定、急停、负载、改配置一律拒绝（403）；只有本机 127.0.0.1 能操作
+  host: 127.0.0.1
+  port: 8767
 
 op:                                        # 「运行操作」页（dispatch/op.html + opapi.py，2026-10-01 加）。换台子只改这里的点位 / 数值，不改页面结构
   kpi:                                     # 顶部大字：验收指标（9/23 用户定）。target 空 = 取 setpoints.json；band = 允许偏差（±）；avg_s = 按几秒平均判（0 = 实时）；min = 只设下限
@@ -57,20 +56,18 @@ op:                                        # 「运行操作」页（dispatch/op
     onekey: onekey_shutdown
 
 gateway:
-  base_url: http://192.168.5.2:18080       # 数据网关地址（相变原型机的黑盒子）；11/10 起走本地网段（USB 网卡"以太网 3"插线直连）；北京干度台是 .253
-  fallback_urls:                           # 11/16：主地址不通时按顺序探活回退（gateway_url.py）。网线不在 = 走无线，不必再手设 RIG_GW
-    - http://172.16.21.252:18080           # 原无线路由（HTTP 往返实测 82 ms 中位、max 166 ms，19:05）；只够"看数"，闭环判分仍走有线
-  probe_timeout_s: 1.5                     # 探活超时（每个候选）；只影响启动那一下，不影响正常请求的 timeout_s
-  probe_must_tags:                         # 探活时必须存在的点位 = "是不是这台"的指纹，防误连到北京台 .253
-    - cdu_s7_p_1
-    - cdu_s7_t_8
-    - cdu_s7_t_9
-  timeout_s: 90                            # 单次请求最长等多久
+  base_url: http://127.0.0.1:8767
+  fallback_urls: []
+  probe_timeout_s: 1.5
+  probe_must_tags:
+  - cdu_s7_p_1
+  - cdu_s7_t_8
+  - cdu_s7_t_9
+  timeout_s: 90
 
-# ---------- 这台实验台特有的东西（换台子时在界面「系统配置」里改这里） ----------
 rig:
   name: 相变冷板液冷原型机（2PDLC）
-  auto_url: http://172.16.21.97:3003       # 工况自动下发上位机（对应北京台的 235）；接口是否同款待核对（9/21 离线）
+  auto_url: ""  # Independent local device platform; no external automation probe
   signal_prefix: "cdu_s7_"                 # 工艺点位 id 的前缀（设备健康"全部信号"组按它筛）
   dryness:                                 # 干度仪（外部上位机算完写回 PLC）；没有就都留空
     value: ""                              # 这台没有干度仪
@@ -678,3 +675,14 @@ derived:
   name: Tray3壁面过热度
   unit: K
   expr: derived_cu_max_tray3 - derived_tsat_return   # 铜板最高温 − 回液饱和温度（烧干预警 / 约束上限）
+
+device:
+  mode: sim
+  write_enabled: false
+  poll_s: 1.0
+  stale_s: 3.0
+  timeout_ms: 1500
+  history:
+    retention_days: 7
+    max_mb: 512
+    min_free_mb: 128

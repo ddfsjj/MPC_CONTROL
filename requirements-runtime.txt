@@ -1,0 +1,8 @@
+# Runtime core; use requirements-local-lock.txt to reproduce the tested Python 3.12 environment.
+numpy>=1.26.4,<3
+scipy>=1.13.1,<2
+osqp>=1.1.1,<2
+pandas>=2.2.3,<4
+PyYAML>=6.0.2,<7
+requests>=2.32.3,<3
+tabulate>=0.9,<1

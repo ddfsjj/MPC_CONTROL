@@ -1,0 +1,23 @@
+[Unit]
+Description=V4 standalone device and MPC console
+After=network-online.target
+[Service]
+Type=simple
+User=neardi
+Group=neardi
+WorkingDirectory=/opt/mpc-control-v4
+Environment=PYTHONUTF8=1
+Environment=PYTHONUNBUFFERED=1
+EnvironmentFile=/etc/mpc-control-v4.env
+ExecStart=/opt/mpc-control-v4/.venv/bin/python -X utf8 dispatch/server.py
+Restart=on-failure
+RestartSec=5
+KillMode=control-group
+TimeoutStopSec=30
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/opt/mpc-control-v4
+UMask=0077
+[Install]
+WantedBy=multi-user.target

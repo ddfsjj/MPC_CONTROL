@@ -1,0 +1,168 @@
+{
+  "commissioned": false,
+  "hardware_protection_confirmed": false,
+  "f4_units_confirmed": true,
+  "stale_s": 3,
+  "lease_s": 15,
+  "pump": {
+    "command_tag": "cdu_s7_pump2_state",
+    "start_value": null,
+    "stop_value": null,
+    "mode": null,
+    "pulse_s": null,
+    "reset_value": null,
+    "feedback_tag": null,
+    "running_value": null,
+    "stopped_value": null
+  },
+  "heat_command": {
+    "mode": null,
+    "active_value": null,
+    "inactive_value": null,
+    "pulse_s": null
+  },
+  "pulse_timing_note": "pulse_s is a minimum software hold, not a hard-real-time exact width. Protection scheduler polls every0.2s; serialized PLC IO may extend duration. Field commissioning must verify accepted pulse width/jitter; use PLC-side edge/handshake where strict timing is required.",
+  "remote": {
+    "suffix": "remote_state",
+    "enabled_value": null
+  },
+  "channel_permits": [
+    {
+      "suffix": "allow_out",
+      "expected": null
+    }
+  ],
+  "channel_faults": [
+    {
+      "suffix": "power_fault",
+      "active_value": null
+    },
+    {
+      "suffix": "temperature_fault",
+      "active_value": null
+    }
+  ],
+  "limits": {
+    "voltage_max": 120,
+    "current_max": 15,
+    "cdu_s7_pump2_write_0": [
+      55,
+      70
+    ],
+    "cdu_s7_eev_2": [
+      0,
+      50
+    ],
+    "cdu_s7_eev_3": [
+      40,
+      100
+    ],
+    "cdu_s7_eev_4": [
+      40,
+      100
+    ],
+    "cdu_s7_eev_5": [
+      40,
+      100
+    ],
+    "tag_1785493045407": [
+      15,
+      85
+    ]
+  },
+  "feedback": {
+    "timeout_s": null,
+    "current_on_min": null,
+    "current_off_max": null,
+    "voltage_off_max": null,
+    "voltage_tolerance": null
+  },
+  "flow_rules": [
+    {
+      "tag": "cdu_s7_flow_4",
+      "unit": "m³/h",
+      "scale": 1,
+      "minimum": null,
+      "hold_s": null
+    },
+    {
+      "tag": "cdu_s7_flow_15",
+      "unit": "LPM",
+      "scale": 1,
+      "minimum": 9,
+      "hold_s": 10
+    },
+    {
+      "tag": "cdu_s7_flow_16",
+      "unit": "LPM",
+      "scale": 1,
+      "minimum": 9,
+      "hold_s": 10
+    },
+    {
+      "tag": "cdu_s7_flow_17",
+      "unit": "LPM",
+      "scale": 1,
+      "minimum": 9,
+      "hold_s": 10
+    }
+  ],
+  "flow_rule_source": "tags_export_1794795032444.xlsx heat_lowflow_fault: active/open tray <9 LPM for 10 s; original exported action describes 32 STOP signals",
+  "flow_rule_scope": "RK currently requires all three installed trays to have flow permission; during heating any of F15/F16/F17 below9 for10s stops all24 installed outputs. This is stricter than export's active-and-valve-open condition; no Tray4 commands. F4 is a separate unconfirmed condition.",
+  "protection_limits": [
+    {
+      "tag": "cdu_s7_p_7",
+      "max": 172
+    },
+    {
+      "tag": "cdu_s7_t_7",
+      "max": 31.5
+    },
+    {
+      "tag": "cdu_s7_p_16",
+      "max": 400
+    },
+    {
+      "tag": "cdu_s7_p_1",
+      "max": 500
+    }
+  ],
+  "board_temperature_max": 78,
+  "shutdown": {
+    "step_v": null,
+    "hold_s": null,
+    "cooldown_min_s": null,
+    "cooldown_timeout_s": null,
+    "cooldown_tag": "cdu_s7_t_8",
+    "cooldown_max": null
+  },
+  "soft_start": {
+    "confirmed": false,
+    "steps": [
+      {
+        "voltage": 50,
+        "hold_s": 120
+      },
+      {
+        "voltage": 70,
+        "hold_s": 120
+      },
+      {
+        "voltage": 85,
+        "hold_s": 120
+      },
+      {
+        "voltage": 100,
+        "hold_s": 0
+      }
+    ],
+    "resistance_ohm": 12.05,
+    "current_margin": 1.05
+  },
+  "fallback": {
+    "cdu_s7_pump2_write_0": null,
+    "cdu_s7_eev_2": null,
+    "tag_1785493045407": null
+  },
+  "migration_note": "V4 hydraulic bounds copied from analysis.mpc_bounds. Offline adaptation only; commissioning remains false. Other protection settings retain the old platform and require field review."
+}

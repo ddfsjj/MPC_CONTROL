@@ -9,6 +9,8 @@ tools/start_overnight.py —— Windows 本机独立过夜双进程一键启动�
   5. 记录双进程 PID 到 dispatch/overnight_pids.json，方便随时查看或安全停止（建 dispatch/STOP 即可停闭环，随机负载会自动跟着停）。
 """
 from __future__ import annotations
+raise SystemExit("旧外部网关自动化已停用；请使用独立平台设备页操作，避免绕过控制权限。")
+
 
 import argparse
 import ctypes

@@ -32,10 +32,6 @@ import yaml
 ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path: sys.path.insert(0, str(ROOT))
 CFG = yaml.safe_load((ROOT / "config.yaml").read_text(encoding="utf-8"))
-try:                                     # 11/16：有线优先 → 无线回退（结果进程内缓存）
-    import gateway_url; CFG["gateway"]["base_url"] = gateway_url.resolve(CFG)
-except Exception:                        # noqa: BLE001  解析不了就按 config 原值
-    pass
 DB = ROOT / "data/steady_points.csv"
 INS = list(CFG["sim"]["inputs"]); OUTS = list(CFG["sim"]["outputs"]); NAMES = {**CFG["sim"]["inputs"], **CFG["sim"]["outputs"]}
 MIN_HOLD_S = 20          # 执行器不动多久算一个保持段
@@ -147,13 +143,14 @@ def add_from_log(path: Path) -> int:
 def add_range(frm: str, to: str, note: str = "manual") -> int:
     """手动把一段测试时间的数据筛选进库：从网关历史拉 1 s 数据 → 稳态段 → 剔红灯 → 追加（同一时刻已有的点不重复）"""
     import requests
-    base = CFG["gateway"]["base_url"]; tags = INS + OUTS
+    from device.client import base_url
+    base = base_url(); tags = INS + OUTS
     a = pd.Timestamp(frm, tz=TZ); b = pd.Timestamp(to, tz=TZ); cols = {}
     for t in tags:
         j = requests.get(f"{base}/api/history/query", params=dict(tag_ids=t, from_ts=int(a.timestamp() * 1000), to_ts=int(b.timestamp() * 1000), interval_ms=0), timeout=180).json()
         if not j.get("success"): raise RuntimeError(j.get("message"))
         for d in j["data"]:
-            pts = [p for p in d["points"] if p.get("val") is not None]
+            pts = [p for p in d["points"] if p.get("val") is not None and int(p.get('qual', 0)) % 256 == 192]
             if pts: cols[d["tag_id"]] = pd.Series([p["val"] for p in pts], index=pd.to_datetime([p["ts"] for p in pts], unit="ms", utc=True).tz_convert(TZ))
     wide = pd.DataFrame(cols)
     if wide.empty: print("网关没返回数据"); return 0

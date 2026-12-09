@@ -10,6 +10,8 @@
     ../.venv/bin/python -X utf8 tools/run_shim.py tools/step_seq.py --seq 134.4:480,98.2:300,134.4:480,98.2:300
 """
 from __future__ import annotations
+raise SystemExit("旧外部网关自动化已停用；请使用独立平台设备页操作，避免绕过控制权限。")
+
 
 import argparse
 import sys

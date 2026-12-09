@@ -1,0 +1,14 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>V4 固定模型控制</title>
+<style>body{font:16px system-ui;max-width:1100px;margin:30px auto;background:#f1f5f9;color:#172033}section{background:white;padding:24px;margin:20px 0;border-radius:12px}input,select,button{font:inherit;padding:8px;margin:6px}pre{white-space:pre-wrap;overflow-wrap:anywhere}button{cursor:pointer}</style>
+<h1>V4 固定模型控制</h1><a href="/">设备操作与登录</a><p>66 阶固定模型 · SSN / OSQP · 服务启动不会自动运行 MPC</p>
+<section><h2>控制目标</h2><label>温度目标 Tset（℃）<input id="tset" type="number" step="0.1"></label><label>压差目标（kPa）<input id="dp_sp" type="number" step="0.1"></label><button onclick="save()">保存目标</button></section>
+<section><h2>运行</h2><select id="mode"><option value="dry">只读计算（不写设备）</option><option value="arm">闭环控制（需要设备许可）</option></select><select id="solver"><option>ssn</option><option>osqp</option></select><label>分钟（0 为持续运行）<input id="minutes" type="number" min="0" value="3"></label><input id="confirm" placeholder="闭环时输入：我确认闭环"><button onclick="start()">启动</button><button onclick="post('/api/stop',{})">停止 MPC</button><p>停止 MPC 保持泵阀。停热或完整停机请到设备操作页。</p><p id="message" role="status"></p></section>
+<section><h2>运行状态</h2><pre id="state"></pre></section>
+<script>
+const el=id=>document.getElementById(id);async function api(path,body){let r=await fetch(path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{});let j=await r.json();if(!r.ok)throw Error(j.error||'请求失败');return j}
+async function post(path,body){try{let j=await api(path,body);el('message').textContent='操作成功';return j}catch(e){el('message').textContent=e.message}}
+function save(){post('/api/setpoints',{tset:Number(el('tset').value),dp_sp:Number(el('dp_sp').value)})}
+function start(){post('/api/start',{mode:el('mode').value,solver:el('solver').value,minutes:Number(el('minutes').value),confirm:el('confirm').value})}
+async function refresh(){try{el('state').textContent=JSON.stringify(await api('/api/state'),null,2)}catch(e){el('state').textContent=e.message}}
+api('/api/setpoints').then(j=>{el('tset').value=j.tset;el('dp_sp').value=j.dp_sp??206});refresh();setInterval(refresh,1000);
+</script></html>
